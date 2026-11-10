@@ -1258,11 +1258,11 @@
 		pe-list {
 
 			list@0 {
-				cpus = "0-3\04-7";
+				cpus = "0-3", "4-7";
 			};
 
 			list@1 {
-				cpus = "4-7\00-3";
+				cpus = "4-7", "0-3";
 			};
 		};
 
@@ -8436,7 +8436,7 @@
 		samsung,wlbt_remap-syscon-phandle = <0x12c>;
 		samsung,boot_cfg-syscon-phandle = <0x12d>;
 		cpu_table_napi = <0x00 0x00 0x07 0x07 0x00 0x00 0x07 0x07 0x00 0x00 0x05 0x05>;
-		cpu_table_rps = "00\000\040\040";
+		cpu_table_rps = "00", "00", "40", "40";
 		threshold_table_napi = <0x00 0x32>;
 		threshold_table_rps = <0x00 0x32>;
 		samsung,wlbt_hcf = <0xffffffff>;
