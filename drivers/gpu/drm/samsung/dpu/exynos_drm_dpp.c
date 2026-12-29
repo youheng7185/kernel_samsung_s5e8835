@@ -261,29 +261,12 @@ static void dpp_test_fixed_config_params(struct dpp_params_info *config, u32 w,
 } while (0)
 static uint64_t *dpp_get_modifiers(struct dpp_device *dpp)
 {
-	int i = 0;
-	static uint64_t modifiers[DPP_MAX_MODIFIERS];
+	static uint64_t modifiers[] = {
+		DRM_FORMAT_MOD_LINEAR,
+		DRM_FORMAT_MOD_INVALID,
+	};
 
-	/* default modifiers*/
-	add_modifier(DRM_FORMAT_MOD_SAMSUNG_COLORMAP, modifiers, dpp, i);
-	add_modifier(DRM_FORMAT_MOD_PROTECTION, modifiers, dpp, i);
-
-	if (dpp->votf && dpp->votf->enabled)
-		add_modifier(DRM_FORMAT_MOD_SAMSUNG_VOTF(0), modifiers, dpp, i);
-
-	if (is_version_above(&dpp->dma_ver, 7, 0)) {
-		if (test_bit(DPP_ATTR_SAJC, &dpp->attr))
-			add_modifier(DRM_FORMAT_MOD_SAMSUNG_SAJC(0), modifiers, dpp, i);
-	} else {
-		if (test_bit(DPP_ATTR_AFBC, &dpp->attr))
-			add_modifier(DRM_FORMAT_MOD_ARM_AFBC(0), modifiers, dpp, i);
-	}
-
-	if (test_bit(DPP_ATTR_SBWC, &dpp->attr))
-		add_modifier(DRM_FORMAT_MOD_SAMSUNG_SBWC(0, 0), modifiers, dpp, i);
-
-	add_modifier(DRM_FORMAT_MOD_INVALID, modifiers, dpp, i);
-
+	(void)dpp;
 	return modifiers;
 }
 

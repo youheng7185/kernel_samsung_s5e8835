@@ -367,9 +367,10 @@ static int exynos_ucc_init(struct platform_device *pdev)
 		const char *mask;
 		int index;
 
-		if (of_property_read_u32(child, "index", &index)) {
-			kfree(ucc.config);
-			return -EINVAL;
+		if (of_property_read_u32(child, "index", &index) ||
+		    index < 0 || index >= ucc.num_of_config) {
+			pr_info("Skip invalid ucc config node %pOF\n", child);
+			continue;
 		}
 
 		if (of_property_read_string(child, "allowed", &mask))
@@ -795,6 +796,11 @@ int ufc_update_request(enum ufc_user_type user, enum ufc_ctrl_type type, int fre
 	update_limit_stat();
 
 	req = get_ufc_request(type);
+	if (!req || !req->update) {
+		mutex_unlock(&ufc.lock);
+		return -ENODEV;
+	}
+
 	req->freq[user] = freq;
 	req->update();
 
@@ -1187,6 +1193,9 @@ static void init_ufc_request(void)
 			case PM_QOS_LITTLE_MAX_LIMIT:
 				req->update = update_little_max_limit;
 				break;
+			case PM_QOS_MIN_LIMIT_WO_BOOST:
+				req->update = update_min_limit_wo_boost;
+				break;
 			default:
 				break;
 		}
@@ -1568,7 +1577,7 @@ static int exynos_ufcc_probe(struct platform_device *pdev)
 
 	ret = exynos_ucc_init(pdev);
 	if (ret)
-		return ret;
+		pr_info("exynos-ufcc: UCC init failed (%d), continuing with UFC\n", ret);
 
 	ret = exynos_ufc_init(pdev);
 	if (ret)

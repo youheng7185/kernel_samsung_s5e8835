@@ -587,11 +587,8 @@ static int mfc_core_probe(struct platform_device *pdev)
 	of_property_read_u32(core->device->of_node, "id", &core->id);
 	snprintf(core->name, sizeof(core->name), "MFC%d", core->id);
 
-	/* register core to dev */
+	/* register core to dev after probe completes */
 	dev = dev_get_drvdata(pdev->dev.parent);
-	dev->core[core->id] = core;
-	dev->num_core++;
-	dev->num_subsystem++;
 	core->dev = dev;
 	core->core_ops = &mfc_core_ops;
 
@@ -720,7 +717,11 @@ static int mfc_core_probe(struct platform_device *pdev)
 		}
 	}
 
-	mfc_alloc_firmware(core);
+	ret = mfc_alloc_firmware(core);
+	if (ret) {
+		dev_err(&pdev->dev, "failed to allocate firmware: %d\n", ret);
+		goto err_alloc_debug;
+	}
 #if IS_ENABLED(CONFIG_EXYNOS_IMGLOADER)
 	ret = __mfc_core_imgloader_desc_init(pdev, core);
 	if (ret)
@@ -762,6 +763,10 @@ static int mfc_core_probe(struct platform_device *pdev)
 	if (!core->dbg_info.addr)
 		dev_err(&pdev->dev, "failed to alloc for debug buffer\n");
 #endif
+
+	dev->core[core->id] = core;
+	dev->num_core++;
+	dev->num_subsystem++;
 
 	mfc_core_info("%s is completed\n", core->name);
 

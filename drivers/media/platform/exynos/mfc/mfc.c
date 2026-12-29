@@ -412,9 +412,21 @@ static int mfc_open(struct file *file)
 	if (mutex_lock_interruptible(&dev->mfc_mutex))
 		return -ERESTARTSYS;
 
+	if (!dev->num_core) {
+		mfc_dev_err("no MFC core is ready\n");
+		mutex_unlock(&dev->mfc_mutex);
+		return -ENODEV;
+	}
+
 	/* mfc_open() of spec over is failed */
-	for (i = 0; i < dev->num_core; i++)
+	for (i = 0; i < dev->num_core; i++) {
+		if (!dev->core[i] || !dev->core[i]->core_pdata) {
+			mfc_dev_err("MFC-%d is not ready\n", i);
+			mutex_unlock(&dev->mfc_mutex);
+			return -ENODEV;
+		}
 		max_hw_mb += dev->core[i]->core_pdata->max_hw_mb;
+	}
 	for (i = 0; i < MFC_NUM_CONTEXTS; i++) {
 		if (!dev->ctx[i])
 			continue;
@@ -1121,6 +1133,22 @@ static struct video_device *__mfc_video_device_register(struct mfc_dev *dev,
 	return vfd;
 }
 
+static void __mfc_unregister_video_devices(struct mfc_dev *dev)
+{
+	if (dev->vfd_enc_otf_drm)
+		video_unregister_device(dev->vfd_enc_otf_drm);
+	if (dev->vfd_enc_otf)
+		video_unregister_device(dev->vfd_enc_otf);
+	if (dev->vfd_enc_drm)
+		video_unregister_device(dev->vfd_enc_drm);
+	if (dev->vfd_dec_drm)
+		video_unregister_device(dev->vfd_dec_drm);
+	if (dev->vfd_enc)
+		video_unregister_device(dev->vfd_enc);
+	if (dev->vfd_dec)
+		video_unregister_device(dev->vfd_dec);
+}
+
 #if IS_ENABLED(CONFIG_EXYNOS_THERMAL_V2)
 #define TMU_UNLIMITED_FPS	60
 static int __mfc_tmu_notifier(struct notifier_block *nb, unsigned long state,
@@ -1208,55 +1236,6 @@ static int mfc_probe(struct platform_device *pdev)
 	if (ret)
 		goto err_v4l2_dev;
 
-	/* decoder */
-	dev->vfd_dec = __mfc_video_device_register(dev, MFC_DEC_NAME,
-			EXYNOS_VIDEONODE_MFC_DEC);
-	if (!dev->vfd_dec) {
-		ret = -ENOMEM;
-		goto alloc_vdev_dec;
-	}
-
-	/* encoder */
-	dev->vfd_enc = __mfc_video_device_register(dev, MFC_ENC_NAME,
-			EXYNOS_VIDEONODE_MFC_ENC);
-	if (!dev->vfd_enc) {
-		ret = -ENOMEM;
-		goto alloc_vdev_enc;
-	}
-
-	/* secure decoder */
-	dev->vfd_dec_drm = __mfc_video_device_register(dev, MFC_DEC_DRM_NAME,
-			EXYNOS_VIDEONODE_MFC_DEC_DRM);
-	if (!dev->vfd_dec_drm) {
-		ret = -ENOMEM;
-		goto alloc_vdev_dec_drm;
-	}
-
-	/* secure encoder */
-	dev->vfd_enc_drm = __mfc_video_device_register(dev, MFC_ENC_DRM_NAME,
-			EXYNOS_VIDEONODE_MFC_ENC_DRM);
-	if (!dev->vfd_enc_drm) {
-		ret = -ENOMEM;
-		goto alloc_vdev_enc_drm;
-	}
-
-	/* OTF encoder */
-	dev->vfd_enc_otf = __mfc_video_device_register(dev, MFC_ENC_OTF_NAME,
-			EXYNOS_VIDEONODE_MFC_ENC_OTF);
-	if (!dev->vfd_enc_otf) {
-		ret = -ENOMEM;
-		goto alloc_vdev_enc_otf;
-	}
-
-	/* OTF secure encoder */
-	dev->vfd_enc_otf_drm = __mfc_video_device_register(dev, MFC_ENC_OTF_DRM_NAME,
-			EXYNOS_VIDEONODE_MFC_ENC_OTF_DRM);
-	if (!dev->vfd_enc_otf_drm) {
-		ret = -ENOMEM;
-		goto alloc_vdev_enc_otf_drm;
-	}
-	/* end of node setting*/
-
 	/* instance migration worker */
 	dev->migration_wq = alloc_workqueue("mfc/inst_migration", WQ_UNBOUND
 					| WQ_MEM_RECLAIM | WQ_HIGHPRI, 1);
@@ -1307,30 +1286,79 @@ static int mfc_probe(struct platform_device *pdev)
 
 	__platform_driver_register(&mfc_core_driver, THIS_MODULE);
 	__platform_driver_register(&mfc_plugin_driver, THIS_MODULE);
-	of_platform_populate(np, NULL, NULL, device);
+	ret = of_platform_populate(np, NULL, NULL, device);
+	if (ret) {
+		mfc_dev_err("Failed to populate MFC cores (%d)\n", ret);
+		goto err_populate;
+	}
+	if (!dev->num_core) {
+		mfc_dev_err("No MFC core found\n");
+		ret = -ENODEV;
+		goto err_populate;
+	}
+
+	/* decoder */
+	dev->vfd_dec = __mfc_video_device_register(dev, MFC_DEC_NAME,
+			EXYNOS_VIDEONODE_MFC_DEC);
+	if (!dev->vfd_dec) {
+		ret = -ENOMEM;
+		goto err_video;
+	}
+
+	/* encoder */
+	dev->vfd_enc = __mfc_video_device_register(dev, MFC_ENC_NAME,
+			EXYNOS_VIDEONODE_MFC_ENC);
+	if (!dev->vfd_enc) {
+		ret = -ENOMEM;
+		goto err_video;
+	}
+
+	/* secure decoder */
+	dev->vfd_dec_drm = __mfc_video_device_register(dev, MFC_DEC_DRM_NAME,
+			EXYNOS_VIDEONODE_MFC_DEC_DRM);
+	if (!dev->vfd_dec_drm) {
+		ret = -ENOMEM;
+		goto err_video;
+	}
+
+	/* secure encoder */
+	dev->vfd_enc_drm = __mfc_video_device_register(dev, MFC_ENC_DRM_NAME,
+			EXYNOS_VIDEONODE_MFC_ENC_DRM);
+	if (!dev->vfd_enc_drm) {
+		ret = -ENOMEM;
+		goto err_video;
+	}
+
+	/* OTF encoder */
+	dev->vfd_enc_otf = __mfc_video_device_register(dev, MFC_ENC_OTF_NAME,
+			EXYNOS_VIDEONODE_MFC_ENC_OTF);
+	if (!dev->vfd_enc_otf) {
+		ret = -ENOMEM;
+		goto err_video;
+	}
+
+	/* OTF secure encoder */
+	dev->vfd_enc_otf_drm = __mfc_video_device_register(dev, MFC_ENC_OTF_DRM_NAME,
+			EXYNOS_VIDEONODE_MFC_ENC_OTF_DRM);
+	if (!dev->vfd_enc_otf_drm) {
+		ret = -ENOMEM;
+		goto err_video;
+	}
 
 	dev_info(&pdev->dev, "%s is completed\n", __func__);
 
 	return 0;
 
 /* Deinit MFC if probe had failed */
+err_video:
+	__mfc_unregister_video_devices(dev);
+err_populate:
+	of_platform_depopulate(device);
 err_iova_reserve:
 	destroy_workqueue(dev->butler_wq);
 err_butler_wq:
 	destroy_workqueue(dev->migration_wq);
 err_migration_work:
-	video_unregister_device(dev->vfd_enc_otf_drm);
-alloc_vdev_enc_otf_drm:
-	video_unregister_device(dev->vfd_enc_otf);
-alloc_vdev_enc_otf:
-	video_unregister_device(dev->vfd_enc_drm);
-alloc_vdev_enc_drm:
-	video_unregister_device(dev->vfd_dec_drm);
-alloc_vdev_dec_drm:
-	video_unregister_device(dev->vfd_enc);
-alloc_vdev_enc:
-	video_unregister_device(dev->vfd_dec);
-alloc_vdev_dec:
 	v4l2_device_unregister(&dev->v4l2_dev);
 err_v4l2_dev:
 	mutex_destroy(&dev->mfc_mutex);

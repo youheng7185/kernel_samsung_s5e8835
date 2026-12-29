@@ -78,7 +78,6 @@ static int __mfc_core_prot_firmware(struct mfc_core *core)
 				core->id * PROT_MFC1, 0, 0);
 		if (ret != HVC_OK) {
 			mfc_core_err("failed MFC DRM F/W prot(%#x)\n", ret);
-			call_dop(core, dump_and_stop_debug_mode, core);
 			kfree(core->drm_fw_prot);
 			core->drm_fw_prot = NULL;
 			return -EACCES;
@@ -111,7 +110,6 @@ static void __mfc_core_unprot_firmware(struct mfc_core *core)
 			core->id * PROT_MFC1, 0, 0);
 	if (ret != HVC_OK) {
 		mfc_core_err("failed MFC DRM F/W unprot(%#x)\n", ret);
-		call_dop(core, dump_and_stop_debug_mode, core);
 	}
 
 	kfree(core->drm_fw_prot);

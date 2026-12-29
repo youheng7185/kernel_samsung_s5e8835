@@ -39,6 +39,7 @@ struct abox_dump_info {
 	struct snd_pcm_substream *substream;
 	size_t pointer;
 	bool started;
+	bool sram;
 
 	struct proc_dir_entry *file;
 	bool file_started;
@@ -752,18 +753,22 @@ static int abox_dump_pcm_new(struct snd_soc_component *component,
 
 	abox_dbg(dev, "%s[%d]\n", __func__, id);
 
-	if (info->buffer.area) {
+	if (info->buffer.area && !info->sram) {
 		dmab->dev.type = SNDRV_DMA_TYPE_DEV;
 		dmab->dev.dev = dev;
 		dmab->area = info->buffer.area;
 		dmab->addr = info->buffer.addr;
 		dmab->bytes = info->buffer.bytes;
 	} else {
+		size_t size = info->buffer.bytes ? info->buffer.bytes :
+				default_size;
+
 		snd_pcm_lib_preallocate_pages(substream,
 				SNDRV_DMA_TYPE_CONTINUOUS,
 				(struct device *)GFP_KERNEL,
-				default_size, default_size);
-		info->buffer = *dmab;
+				size, size);
+		if (!info->buffer.area)
+			info->buffer = *dmab;
 	}
 
 	return 0;
@@ -923,6 +928,9 @@ int abox_dump_register(struct abox_data *data, int gid, int id,
 	info->buffer.area = area;
 	info->buffer.addr = addr;
 	info->buffer.bytes = bytes;
+	info->sram = area && data->sram_phys &&
+			addr >= data->sram_phys &&
+			addr < data->sram_phys + SZ_1M;
 	abox_dump_dev_abox = info->dev = dev;
 
 	spin_lock_irqsave(&abox_dump_lock, flags);

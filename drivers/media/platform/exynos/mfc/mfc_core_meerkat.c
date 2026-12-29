@@ -751,9 +751,10 @@ static void __mfc_dump_info(struct mfc_core *core)
 {
 	__mfc_dump_info_without_regs(core);
 
-	if (!mfc_core_get_pwr_ref_cnt(core)) {
-		dev_err(core->device, "Power(%d) is not enabled\n",
-				mfc_core_get_pwr_ref_cnt(core));
+	if (!mfc_core_get_pwr_ref_cnt(core) || !atomic_read(&core->clk_ref)) {
+		dev_err(core->device, "Power(%d) or clock(%d) is not enabled\n",
+				mfc_core_get_pwr_ref_cnt(core),
+				atomic_read(&core->clk_ref));
 		return;
 	}
 

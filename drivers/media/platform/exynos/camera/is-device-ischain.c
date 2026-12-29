@@ -1710,6 +1710,7 @@ static int change_vctx_group(struct is_device_ischain *device,
 {
 	struct is_device_ischain *ischain;
 	struct is_core *core = is_get_is_core();
+	struct is_group *group;
 	u32 stream;
 
 	for (stream = 0; stream < IS_STREAM_COUNT; ++stream) {
@@ -1718,7 +1719,11 @@ static int change_vctx_group(struct is_device_ischain *device,
 		if (ischain->instance == device->instance)
 			continue;
 
-		if (!test_bit(IS_ISCHAIN_OPEN, &ischain->state))
+		if (test_bit(IS_ISCHAIN_OPEN, &ischain->state))
+			continue;
+
+		group = (struct is_group *)((char *)ischain + ivc->video->group_ofs);
+		if (!test_bit(IS_GROUP_OPEN, &group->state))
 			break;
 	}
 
