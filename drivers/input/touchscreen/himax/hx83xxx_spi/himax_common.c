@@ -3762,7 +3762,6 @@ int himax_chip_common_early_suspend(struct himax_ts_data *ts)
 			atomic_set(&ts->suspend_mode, HIMAX_STATE_LPM);
 			I("[himax] %s: set SMART_WAKEUP\n", __func__);
 		}
-		enable_irq_wake(ts->hx_irq);
 		himax_ctrl_lcd_regulators(ts, true);
 		himax_ctrl_lcd_reset_regulator(ts, true);
 
@@ -4028,7 +4027,6 @@ int himax_chip_common_early_resume(struct himax_ts_data *ts)
 		goto END;
 	}
 	if ((atomic_read(&ts->suspend_mode) != HIMAX_STATE_POWER_ON) && (atomic_read(&ts->suspend_mode) != HIMAX_STATE_POWER_OFF)) {
-		disable_irq_wake(ts->hx_irq);
 		himax_ctrl_lcd_reset_regulator(ts, false);
 	}
 
