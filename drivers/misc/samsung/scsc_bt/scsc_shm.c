@@ -61,6 +61,25 @@ static u8   h4_hci_event_hardware_error[4] = { HCI_EVENT_PKT, HCI_EVENT_HARDWARE
 static u8   h4_iq_report_evt[HCI_IQ_REPORT_MAX_LEN];
 static u32  h4_iq_report_evt_len;
 static u16  h4_irq_mask;
+static atomic_t scsc_bt_kernel_io = ATOMIC_INIT(0);
+
+static inline unsigned long scsc_bt_copy_to_user(void __user *to, const void *from, size_t n)
+{
+	if (atomic_read(&scsc_bt_kernel_io) > 0) {
+		memcpy((void *)to, from, n);
+		return 0;
+	}
+	return copy_to_user(to, from, n);
+}
+
+static inline unsigned long scsc_bt_copy_from_user(void *to, const void __user *from, size_t n)
+{
+	if (atomic_read(&scsc_bt_kernel_io) > 0) {
+		memcpy(to, (const void *)from, n);
+		return 0;
+	}
+	return copy_from_user(to, from, n);
+}
 
 static bool scsc_read_data_available(void)
 {
@@ -893,7 +912,7 @@ static ssize_t scsc_iq_report_evt_read(char __user *buf, size_t len)
 		       h4_iq_report_evt_len, bt_service.read_offset);
 
 	/* Copy the data to the user buffer */
-	ret = copy_to_user(buf, &h4_iq_report_evt[bt_service.read_offset], len);
+	ret = scsc_bt_copy_to_user(buf, &h4_iq_report_evt[bt_service.read_offset], len);
 	if (ret == 0) {
 		/* All good - Update our consumed information */
 		bt_service.read_offset += len;
@@ -942,7 +961,7 @@ static ssize_t scsc_hci_evt_read(char __user *buf, size_t len)
 		}
 
 		/* Store the H4 header in the user buffer */
-		ret = copy_to_user(buf, &h4_hci_event_header, sizeof(h4_hci_event_header));
+		ret = scsc_bt_copy_to_user(buf, &h4_hci_event_header, sizeof(h4_hci_event_header));
 		if (ret == 0) {
 			/* All good - Update our consumed information */
 			consumed = sizeof(h4_hci_event_header);
@@ -959,7 +978,7 @@ static ssize_t scsc_hci_evt_read(char __user *buf, size_t len)
 		len = min((td->length - (bt_service.read_offset - sizeof(h4_hci_event_header))), (len - consumed));
 
 		/* Copy the data to the user buffer */
-		ret = copy_to_user(&buf[consumed],
+		ret = scsc_bt_copy_to_user(&buf[consumed],
 				   &td->data[bt_service.read_offset - sizeof(h4_hci_event_header)],
 				   len);
 
@@ -993,12 +1012,12 @@ static ssize_t scsc_hci_evt_error_read(char __user *buf, size_t len)
 		/* Calculate the amount of data that can be transferred */
 		len = min(HCI_VSE_SYSTEM_ERROR_INFO_LEN - bt_service.read_offset, len);
 		/* Copy the data to the user buffer */
-		ret = copy_to_user(buf, &bt_service.system_error_info[bt_service.read_offset], len);
+		ret = scsc_bt_copy_to_user(buf, &bt_service.system_error_info[bt_service.read_offset], len);
 	} else {
 		/* Calculate the amount of data that can be transferred */
 		len = min(sizeof(h4_hci_event_hardware_error) - bt_service.read_offset, len);
 		/* Copy the data to the user buffer */
-		ret = copy_to_user(buf, &h4_hci_event_hardware_error[bt_service.read_offset], len);
+		ret = scsc_bt_copy_to_user(buf, &h4_hci_event_hardware_error[bt_service.read_offset], len);
 	}
 
 	if (ret == 0) {
@@ -1042,7 +1061,7 @@ static ssize_t scsc_rx_read_data(char __user *buf, size_t len, uint16_t data_len
 		copy_len = min(h4_read_data_header_len - bt_service.read_offset, len);
 
 		/* Copy the header to the userspace buffer */
-		ret = copy_to_user(buf, &h4_read_data_header[bt_service.read_offset], copy_len);
+		ret = scsc_bt_copy_to_user(buf, &h4_read_data_header[bt_service.read_offset], copy_len);
 
 		if (ret == 0) {
 			/* All good - Update our consumed information */
@@ -1061,7 +1080,7 @@ static ssize_t scsc_rx_read_data(char __user *buf, size_t len, uint16_t data_len
 			       (len - consumed));
 
 		/* Copy the data to the user buffer */
-		ret = copy_to_user(&buf[consumed],
+		ret = scsc_bt_copy_to_user(&buf[consumed],
 				   &data[bt_service.read_offset - h4_read_data_header_len],
 				   copy_len);
 
@@ -1131,7 +1150,7 @@ static ssize_t scsc_read_credit(char __user *buf, size_t len)
 	len = min(h4_hci_event_ncp_header_len - bt_service.read_offset, len);
 
 	/* Copy the data to the user buffer */
-	ret = copy_to_user(buf, &h4_hci_event_ncp_header[bt_service.read_offset], len);
+	ret = scsc_bt_copy_to_user(buf, &h4_hci_event_ncp_header[bt_service.read_offset], len);
 	if (ret == 0) {
 		/* All good - Update our consumed information */
 		bt_service.read_offset += len;
@@ -2261,7 +2280,7 @@ ssize_t scsc_bt_shm_h4_write(struct file *file, const char __user *buf, size_t c
 		}
 
 		/* Copy the userspace data to the target buffer */
-		ret = copy_from_user(&h4_write_buffer[bt_service.h4_write_offset], &buf[written], length);
+		ret = scsc_bt_copy_from_user(&h4_write_buffer[bt_service.h4_write_offset], &buf[written], length);
 		if (ret == 0) {
 			/* Is there enough data to include a HCI command header and is the type a HCI_COMMAND_PKT */
 			if ((length + bt_service.h4_write_offset) >= H4DMUX_HEADER_HCI &&
@@ -2392,6 +2411,31 @@ ssize_t scsc_bt_shm_h4_write(struct file *file, const char __user *buf, size_t c
 
 	return ret == 0 ? written : ret;
 }
+
+ssize_t scsc_bt_shm_h4_read_kernel(char *buf, size_t len)
+{
+	struct file file = { .f_flags = 0 };
+	ssize_t ret;
+
+	atomic_inc(&scsc_bt_kernel_io);
+	ret = scsc_bt_shm_h4_read(&file, buf, len, NULL);
+	atomic_dec(&scsc_bt_kernel_io);
+
+	return ret;
+}
+EXPORT_SYMBOL(scsc_bt_shm_h4_read_kernel);
+
+ssize_t scsc_bt_shm_h4_write_kernel(const char *buf, size_t len)
+{
+	ssize_t ret;
+
+	atomic_inc(&scsc_bt_kernel_io);
+	ret = scsc_bt_shm_h4_write(NULL, buf, len, NULL);
+	atomic_dec(&scsc_bt_kernel_io);
+
+	return ret;
+}
+EXPORT_SYMBOL(scsc_bt_shm_h4_write_kernel);
 
 unsigned int scsc_bt_shm_h4_poll(struct file *file, poll_table *wait)
 {

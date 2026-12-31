@@ -22,6 +22,8 @@ ssize_t scsc_bt_shm_h4_write(struct file *file,
 			     const char __user *buf,
 			     size_t len, loff_t *offset);
 unsigned int scsc_bt_shm_h4_poll(struct file *file, poll_table *wait);
+ssize_t scsc_bt_shm_h4_read_kernel(char *buf, size_t len);
+ssize_t scsc_bt_shm_h4_write_kernel(const char *buf, size_t len);
 
 /* ANT specific functions */
 int scsc_ant_shm_init(void);

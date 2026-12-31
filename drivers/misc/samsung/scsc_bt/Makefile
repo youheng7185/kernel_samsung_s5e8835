@@ -7,7 +7,9 @@ clean-files := *.o *.ko
 obj-$(CONFIG_SCSC_BT) += scsc_bt.o
 scsc_bt-y += scsc_bt_module.o scsc_shm.o scsc_avdtp_detect.o
 scsc_bt-$(CONFIG_SCSC_QOS) += scsc_bt_qos.o
-scsc_bt-$(CONFIG_SCSC_BT_BLUEZ) += scsc_bluez.o
+ifneq ($(CONFIG_SCSC_BT_BLUEZ),)
+scsc_bt-y += scsc_bluez.o
+endif
 scsc_bt-$(CONFIG_SCSC_ANT) += scsc_ant.o
 
 ifeq ($(CONFIG_SCSC_LOG_COLLECTION), m)

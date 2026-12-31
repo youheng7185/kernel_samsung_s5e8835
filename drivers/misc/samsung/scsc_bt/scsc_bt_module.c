@@ -733,9 +733,6 @@ done_error:
 
 static void get_bluetooth_address(uint32_t *lap, uint8_t *uap, uint16_t *nap)
 {
-#ifdef SCSC_BT_ADDR
-	struct firmware *firm;
-#endif
 #if defined(CONFIG_ARCH_EXYNOS) || defined(CONFIG_ARCH_EXYNOS9)
 	*nap = (exynos_soc_info.unique_id & 0x000000FFFF00) >> 8;
 	*uap = (exynos_soc_info.unique_id & 0x0000000000FF);
@@ -750,46 +747,57 @@ static void get_bluetooth_address(uint32_t *lap, uint8_t *uap, uint16_t *nap)
 	}
 
 #ifdef SCSC_BT_ADDR
-	/* Request the Bluetooth address file */
-	SCSC_TAG_DEBUG(BT_COMMON,
-		"loading Bluetooth address configuration file: "
-		SCSC_BT_ADDR "\n");
-	err = mx140_request_file(common_service.maxwell_core, SCSC_BT_ADDR, &firm);
-	if (err) {
-		/* Not found - just silently ignore this */
-		SCSC_TAG_DEBUG(BT_COMMON, "Bluetooth address not found\n");
-	} else if (firm && firm->size) {
-		u32 u[SCSC_BT_ADDR_LEN];
+	/* Read the Bluetooth address file directly from the read-only EFS
+	 * mount.  The firmware loader prepends its search path, so it cannot
+	 * be used for an absolute path outside /lib/firmware or /vendor/firmware.
+	 */
+	{
+		struct file *addr_file;
+		char addr_buf[64];
+		loff_t pos = 0;
+		ssize_t addr_len;
 
-#ifdef CONFIG_SCSC_BT_BLUEZ
-		/* Convert the data into a native format */
-		if (sscanf(firm->data, "%04x %02X %06x", &u[0], &u[1], &u[2])
-		    == SCSC_BT_ADDR_LEN) {
-			*lap = u[2];
-			*uap = u[1];
-			*nap = u[0];
-		} else
-			SCSC_TAG_WARNING(BT_COMMON,
-				"data size incorrect = %zu\n", firm->size);
-#else
-		/* Convert the data into a native format */
-		if (sscanf(firm->data, "%02X:%02X:%02X:%02X:%02X:%02X",
-			   &u[0], &u[1], &u[2], &u[3], &u[4], &u[5])
-		    == SCSC_BT_ADDR_LEN) {
-			*lap = (u[3] << 16) | (u[4] << 8) | u[5];
-			*uap = u[2];
-			*nap = (u[0] << 8) | u[1];
-		} else
-			SCSC_TAG_WARNING(BT_COMMON,
-				"data size incorrect = %zu\n", firm->size);
-#endif
-		/* Relase the configuration information */
-		mx140_release_file(common_service.maxwell_core, firm);
-		firm = NULL;
-	} else {
-		SCSC_TAG_DEBUG(BT_COMMON, "empty Bluetooth address\n");
-		mx140_release_file(common_service.maxwell_core, firm);
-		firm = NULL;
+		SCSC_TAG_DEBUG(BT_COMMON,
+			"loading Bluetooth address configuration file: "
+			SCSC_BT_ADDR "\n");
+		addr_file = filp_open(SCSC_BT_ADDR, O_RDONLY, 0);
+		if (IS_ERR(addr_file)) {
+			SCSC_TAG_DEBUG(BT_COMMON,
+				"Bluetooth address not found (%ld)\n",
+				PTR_ERR(addr_file));
+		} else {
+			addr_len = kernel_read(addr_file, addr_buf,
+					       sizeof(addr_buf) - 1, &pos);
+			filp_close(addr_file, NULL);
+			if (addr_len > 0) {
+				u32 u[SCSC_BT_ADDR_LEN];
+
+				addr_buf[addr_len] = '\0';
+				if (sscanf(addr_buf,
+					   "%02X:%02X:%02X:%02X:%02X:%02X",
+					   &u[0], &u[1], &u[2], &u[3], &u[4], &u[5])
+				    == SCSC_BT_ADDR_LEN) {
+					*lap = (u[3] << 16) | (u[4] << 8) | u[5];
+					*uap = u[2];
+					*nap = (u[0] << 8) | u[1];
+				} else if (sscanf(addr_buf, "%04x %02X %06x",
+						  &u[0], &u[1], &u[2]) == 3) {
+					*lap = u[2];
+					*uap = u[1];
+					*nap = u[0];
+				} else {
+					SCSC_TAG_WARNING(BT_COMMON,
+						"invalid Bluetooth address data\n");
+				}
+			} else if (addr_len < 0) {
+				SCSC_TAG_DEBUG(BT_COMMON,
+					"failed to read Bluetooth address (%zd)\n",
+					addr_len);
+			} else {
+				SCSC_TAG_DEBUG(BT_COMMON,
+					"empty Bluetooth address\n");
+			}
+		}
 	}
 #endif
 
@@ -2832,6 +2840,15 @@ static int __init scsc_bt_module_init(void)
 		       "ant_service_wake_lock");
 #endif
 #endif
+#ifdef CONFIG_SCSC_BT_BLUEZ
+	ret = slsi_bluez_init();
+	if (ret) {
+		SCSC_TAG_ERR(BT_COMMON,
+			     "failed to initialize BlueZ interface (%d)\n", ret);
+		return ret;
+	}
+#endif
+
 	procfs_dir = proc_mkdir("driver/scsc_bt", NULL);
 	if (NULL != procfs_dir) {
 		proc_create_data("stats", S_IRUSR | S_IRGRP,
@@ -2970,6 +2987,9 @@ static void __exit scsc_bt_module_exit(void)
 {
 	SCSC_TAG_INFO(BT_COMMON, "\n");
 
+#ifdef CONFIG_SCSC_BT_BLUEZ
+	slsi_bluez_exit();
+#endif
 #ifdef CONFIG_SCSC_QOS
 	scsc_bt_qos_service_exit();
 #endif
@@ -3019,6 +3039,8 @@ static void __exit scsc_bt_module_exit(void)
 #endif
 	SCSC_TAG_INFO(BT_COMMON, "exit, module unloaded\n");
 }
+
+MODULE_IMPORT_NS(VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);
 
 module_init(scsc_bt_module_init);
 module_exit(scsc_bt_module_exit);

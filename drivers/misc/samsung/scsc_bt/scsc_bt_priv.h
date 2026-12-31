@@ -9,6 +9,7 @@
 #ifndef __SCSC_BT_PRIV_H
 #define __SCSC_BT_PRIV_H
 
+#include <linux/version.h>
 #include <linux/poll.h>
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0))
 #include <scsc/scsc_wakelock.h>
@@ -165,11 +166,16 @@ do { \
 
 #define SCSC_BT_CONF      "bt.hcf"
 #ifdef CONFIG_SCSC_BT_BLUEZ
-#define SCSC_BT_ADDR      "/csa/bluetooth/.bd_addr"
-#define SCSC_BT_ADDR_LEN  (3)
+#define SCSC_BT_ADDR      "/mnt/vendor/efs/bluetooth/bt_addr"
+#define SCSC_BT_ADDR_LEN  (6)
 #elif defined CONFIG_SCSC_BT_ADDRESS_IN_FILE
 #define SCSC_BT_ADDR      CONFIG_SCSC_BT_ADDRESS_FILENAME
 #define SCSC_BT_ADDR_LEN  (6)
+#endif
+
+#ifdef CONFIG_SCSC_BT_BLUEZ
+int slsi_bluez_init(void);
+void slsi_bluez_exit(void);
 #endif
 
 #define SCSC_H4_DEVICE_NAME             "scsc_h4_0"
