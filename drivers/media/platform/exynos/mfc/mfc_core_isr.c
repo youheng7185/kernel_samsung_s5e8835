@@ -1024,6 +1024,14 @@ static void __mfc_handle_frame_input(struct mfc_core *core,
 	if (call_bop(ctx, core_recover_buf_ctrls, core, ctx, &ctx->src_ctrls[index]) < 0)
 		mfc_err("failed in core_recover_buf_ctrls\n");
 
+	if (mfc_check_mb_flag(src_mb, MFC_FLAG_LAST_FRAME)) {
+		if (core_ctx->state == MFCINST_RUNNING ||
+				core_ctx->state == MFCINST_SPECIAL_PARSING_NAL) {
+			mfc_debug(2, "Last frame was in-flight at STOP, change state to FINISHING\n");
+			mfc_change_state(core_ctx, MFCINST_FINISHING);
+		}
+	}
+
 	mfc_clear_mb_flag(src_mb);
 
 	if ((IS_VP9_DEC(ctx) || IS_AV1_DEC(ctx)) && dec->has_multiframe &&
