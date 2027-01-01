@@ -408,7 +408,8 @@ int mfc_core_set_dec_stream_buffer(struct mfc_core *core, struct mfc_ctx *ctx,
 			buf_size = mfc_buf->sg_size;
 		} else {
 			need_cpb_buf_size = strm_size;
-			buf_size = vb->planes[0].dbuf->size;
+			buf_size = vb->planes[0].dbuf ?
+				vb->planes[0].dbuf->size : vb2_plane_size(vb, 0);
 		}
 
 		if (buf_size < need_cpb_buf_size)

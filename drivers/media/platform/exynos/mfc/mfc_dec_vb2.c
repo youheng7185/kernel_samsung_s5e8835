@@ -69,6 +69,7 @@ static int mfc_dec_queue_setup(struct vb2_queue *vq,
 {
 	struct mfc_ctx *ctx = vq->drv_priv;
 	struct mfc_dev *dev = ctx->dev;
+	struct mfc_dec *dec = ctx->dec_priv;
 	struct mfc_core *core;
 	struct mfc_core_ctx *core_ctx;
 	struct mfc_raw_info *raw;
@@ -98,7 +99,11 @@ static int mfc_dec_queue_setup(struct vb2_queue *vq,
 			*buf_count = MFC_MAX_BUFFERS;
 
 		/* need to use minimum size to prevent qbuf fail */
-		psize[0] = 1;
+		if (vq->memory == VB2_MEMORY_MMAP)
+			psize[0] = dec->src_buf_size ?
+				dec->src_buf_size : 2 * 1024 * 1024;
+		else
+			psize[0] = 1;
 		alloc_devs[0] = dev->device;
 	/* Video capture for decoding (destination)
 	 * this can be set after the header was parsed */
@@ -118,7 +123,11 @@ static int mfc_dec_queue_setup(struct vb2_queue *vq,
 			alloc_devs[0] = dev->device;
 		} else {
 			for (i = 0; i < ctx->dst_fmt->num_planes; i++) {
-				psize[i] = ctx->min_dpb_size[i];
+				psize[i] = raw->plane_size[i];
+				if (IS_2BIT_NEED(ctx))
+					psize[i] += raw->plane_size_2bits[i];
+				if (psize[i] < ctx->min_dpb_size[i])
+					psize[i] = ctx->min_dpb_size[i];
 				alloc_devs[i] = dev->device;
 			}
 		}
@@ -235,12 +244,15 @@ static int mfc_dec_buf_prepare(struct vb2_buffer *vb)
 				&ctx->dst_ctrls[index],
 				V4L2_CID_MPEG_VIDEO_DST_BUF_FLAG);
 
+		buf->vb.flags &= ~V4L2_BUF_FLAG_LAST;
+
 		mfc_mem_buf_prepare(vb, 0);
 	} else if (vq->type == V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE) {
 		buf_size = vb2_plane_size(vb, 0);
 		buf->sg_size = mfc_mem_get_sg_length(ctx->dev, vb2_dma_sg_plane_desc(vb, 0));
-		mfc_ctx_debug(2, "[STREAM] vb size, %ld, dbuf size, %ld, sg_size, %zu\n",
-				buf_size, vb->planes[0].dbuf->size, buf->sg_size);
+		mfc_ctx_debug(2, "[STREAM] vb size, %zu, dbuf size, %zu, sg_size, %zu\n",
+				buf_size, vb->planes[0].dbuf ?
+				vb->planes[0].dbuf->size : 0, buf->sg_size);
 
 		call_cop(ctx, to_buf_ctrls, ctx, &ctx->src_ctrls[index]);
 
@@ -268,6 +280,11 @@ static void mfc_dec_buf_finish(struct vb2_buffer *vb)
 #endif
 
 	if (vq->type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE) {
+		if (mfc_check_mb_flag(buf, MFC_FLAG_LAST_FRAME))
+			buf->vb.flags |= V4L2_BUF_FLAG_LAST;
+		else
+			buf->vb.flags &= ~V4L2_BUF_FLAG_LAST;
+
 		/* Copy to dst buffer flag */
 		call_cop(ctx, update_buf_val, ctx, &ctx->dst_ctrls[index],
 				V4L2_CID_MPEG_VIDEO_DST_BUF_FLAG, buf->flag);

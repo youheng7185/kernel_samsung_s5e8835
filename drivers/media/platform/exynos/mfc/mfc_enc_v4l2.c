@@ -836,7 +836,7 @@ static int mfc_enc_querybuf(struct file *file, void *priv,
 	struct mfc_dev *dev = ctx->dev;
 	struct mfc_core *core;
 	struct mfc_core_ctx *core_ctx;
-	int ret = 0;
+	int ret = 0, i;
 
 	mfc_ctx_debug_enter();
 
@@ -856,6 +856,8 @@ static int mfc_enc_querybuf(struct file *file, void *priv,
 			mfc_err("enc dst: error in vb2_querybuf()\n");
 			return ret;
 		}
+		for (i = 0; i < buf->length; i++)
+			buf->m.planes[i].m.mem_offset += DST_QUEUE_OFF_BASE;
 	} else if (buf->type == V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE) {
 		mfc_debug(4, "enc src querybuf, state: %d\n", core_ctx->state);
 		ret = vb2_querybuf(&ctx->vq_src, buf);

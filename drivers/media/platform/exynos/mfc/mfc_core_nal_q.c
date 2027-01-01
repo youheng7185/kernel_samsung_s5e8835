@@ -1397,7 +1397,8 @@ static int __mfc_core_nal_q_run_in_buf_dec(struct mfc_core *core, struct mfc_cor
 		buf_size = src_mb->sg_size;
 	} else {
 		need_cpb_buf_size = strm_size;
-		buf_size = vb->planes[0].dbuf->size;
+		buf_size = vb->planes[0].dbuf ?
+			vb->planes[0].dbuf->size : vb2_plane_size(vb, 0);
 	}
 
 	if (buf_size < need_cpb_buf_size)
@@ -2595,6 +2596,12 @@ static void __mfc_core_nal_q_handle_frame_input(struct mfc_core *core, struct mf
 		return;
 	}
 
+	if (mfc_check_mb_flag(src_mb, MFC_FLAG_LAST_FRAME)) {
+		core->nal_q_stop_cause |= (1 << NALQ_STOP_LAST_FRAME);
+		mfc_ctx_debug(2, "[NALQ][EOS] last src buffer consumed, change state to FINISHING\n");
+		mfc_change_state(core->core_ctx[ctx->num], MFCINST_FINISHING);
+	}
+
 	mfc_clear_mb_flag(src_mb);
 
 	dst_frame_status = pOutStr->DisplayStatus
@@ -2797,11 +2804,10 @@ void __mfc_core_nal_q_handle_frame(struct mfc_core *core, struct mfc_core_ctx *c
 	if (qos_update)
 		mfc_qos_on(core, ctx);
 
-	switch (dst_frame_status) {
-	case MFC_REG_DEC_STATUS_DECODING_DISPLAY:
-		/* copy decoded timestamp */
+	if (mfc_dec_status_decoding(dst_frame_status))
 		__mfc_core_nal_q_handle_frame_copy_timestamp(ctx, pOutStr);
-		break;
+
+	switch (dst_frame_status) {
 	case MFC_REG_DEC_STATUS_DECODING_ONLY:
 		/* move dst buffer from dst_nal_queue to dst_queue for reuse */
 		__mfc_core_nal_q_handle_reuse_buffer(ctx, pOutStr);

@@ -472,6 +472,35 @@ void mfc_get_iovmm(struct mfc_ctx *ctx, struct vb2_buffer *vb, struct dpb_table 
 	for (i = 0; i < ctx->dst_fmt->mem_planes; i++) {
 		mem_get_count++;
 
+		if (!vb->planes[i].dbuf) {
+			struct sg_table *sgt;
+
+			dpb[index].fd[i] = MFC_INFO_INIT_FD;
+			dpb[index].dmabufs[i] = NULL;
+			dpb[index].attach[i] = NULL;
+			dpb[index].sgt[i] = NULL;
+
+			sgt = vb2_dma_sg_plane_desc(vb, i);
+			if (!sgt || !sgt->sgl) {
+				mfc_ctx_err("[IOVMM] Failed to get mmap sgt\n");
+				goto err_iovmm;
+			}
+
+			dpb[index].addr[i] = sg_dma_address(sgt->sgl);
+			if (!dpb[index].addr[i] || IS_ERR_VALUE(dpb[index].addr[i])) {
+				mfc_ctx_err("[IOVMM] Failed to get mmap iova (err %#llx)\n",
+						dpb[index].addr[i]);
+				dpb[index].addr[i] = 0;
+				goto err_iovmm;
+			}
+			if (i == 0)
+				dpb[index].paddr = page_to_phys(sg_page(sgt->sgl));
+
+			mfc_ctx_debug(2, "[IOVMM][MMAP] index %d buf[%d] addr: %#llx\n",
+					index, i, dpb[index].addr[i]);
+			continue;
+		}
+
 		dpb[index].fd[i] = vb->planes[i].m.fd;
 
 		dpb[index].dmabufs[i] = dma_buf_get(vb->planes[i].m.fd);
@@ -511,7 +540,8 @@ void mfc_get_iovmm(struct mfc_ctx *ctx, struct vb2_buffer *vb, struct dpb_table 
 				index, i, dpb[index].fd[i], dpb[index].addr[i]);
 	}
 
-	dpb[index].paddr = page_to_phys(sg_page(dpb[index].sgt[0]->sgl));
+	if (dpb[index].sgt[0])
+		dpb[index].paddr = page_to_phys(sg_page(dpb[index].sgt[0]->sgl));
 	mfc_ctx_debug(2, "[DPB] dpb index [%d][%d] paddr %#llx daddr %#llx\n",
 			mfc_buf->vb.vb2_buf.index,
 			index, dpb[index].paddr, dpb[index].addr[0]);

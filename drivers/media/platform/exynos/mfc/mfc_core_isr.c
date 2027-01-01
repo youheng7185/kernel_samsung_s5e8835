@@ -140,6 +140,7 @@ static struct mfc_buf *__mfc_handle_last_frame(struct mfc_core *core, struct mfc
 	dst_mb->vb.sequence = (++ctx->sequence);
 	dst_mb->vb.field = __mfc_handle_frame_field(core, ctx);
 	mfc_clear_mb_flag(dst_mb);
+	mfc_set_mb_flag(dst_mb, MFC_FLAG_LAST_FRAME);
 
 	if (call_bop(ctx, core_get_buf_ctrls, core, ctx, &ctx->dst_ctrls[index]) < 0)
 		mfc_ctx_err("failed in core_get_buf_ctrls\n");

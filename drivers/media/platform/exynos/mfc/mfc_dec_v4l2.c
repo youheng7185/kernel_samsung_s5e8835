@@ -865,11 +865,6 @@ static int mfc_dec_reqbufs(struct file *file, void *priv,
 
 	mfc_ctx_debug_enter();
 
-	if (reqbufs->memory == V4L2_MEMORY_MMAP) {
-		mfc_ctx_err("Not supported memory type (%d)\n", reqbufs->memory);
-		return -EINVAL;
-	}
-
 	if (reqbufs->type == V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE) {
 		mfc_ctx_debug(4, "dec src reqbuf(%d)\n", reqbufs->count);
 		/* Can only request buffers after
@@ -981,7 +976,7 @@ static int mfc_dec_querybuf(struct file *file, void *priv,
 						   struct v4l2_buffer *buf)
 {
 	struct mfc_ctx *ctx = fh_to_mfc_ctx(file->private_data);
-	int ret;
+	int ret, i;
 
 	mfc_ctx_debug_enter();
 
@@ -992,6 +987,8 @@ static int mfc_dec_querybuf(struct file *file, void *priv,
 			mfc_ctx_err("dec dst: error in vb2_querybuf()\n");
 			return ret;
 		}
+		for (i = 0; i < buf->length; i++)
+			buf->m.planes[i].m.mem_offset += DST_QUEUE_OFF_BASE;
 	} else if (buf->type == V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE) {
 		mfc_ctx_debug(4, "dec src querybuf\n");
 		ret = vb2_querybuf(&ctx->vq_src, buf);
@@ -1676,6 +1673,106 @@ static int mfc_dec_g_ext_ctrls(struct file *file, void *priv,
 	return ret;
 }
 
+static int mfc_dec_try_decoder_cmd(struct file *file, void *priv,
+			struct v4l2_decoder_cmd *cmd)
+{
+	if (cmd->flags)
+		return -EINVAL;
+
+	switch (cmd->cmd) {
+	case V4L2_DEC_CMD_STOP:
+	case V4L2_DEC_CMD_START:
+		return 0;
+	default:
+		return -EINVAL;
+	}
+}
+
+static int mfc_dec_decoder_cmd(struct file *file, void *priv,
+			struct v4l2_decoder_cmd *cmd)
+{
+	struct mfc_ctx *ctx = fh_to_mfc_ctx(file->private_data);
+	struct mfc_dev *dev = ctx->dev;
+	struct mfc_core *core;
+	struct mfc_core_ctx *core_ctx;
+	struct mfc_buf *src_mb = NULL;
+	unsigned long flags;
+	int in_nalq = 0;
+	int index = -1;
+	int src_index = -1;
+	int state;
+
+	if (cmd->flags)
+		return -EINVAL;
+
+	if (cmd->cmd == V4L2_DEC_CMD_START)
+		return 0;
+
+	if (cmd->cmd != V4L2_DEC_CMD_STOP)
+		return -EINVAL;
+
+	if (!vb2_is_streaming(&ctx->vq_src))
+		return -EINVAL;
+
+	mfc_get_corelock_ctx(ctx);
+	core = mfc_get_main_core(dev, ctx);
+	if (!core) {
+		mfc_release_corelock_ctx(ctx);
+		return -EINVAL;
+	}
+
+	core_ctx = core->core_ctx[ctx->num];
+	if (!core_ctx) {
+		mfc_release_corelock_ctx(ctx);
+		return -EINVAL;
+	}
+
+	mutex_lock(&ctx->op_mode_mutex);
+	spin_lock_irqsave(&ctx->buf_queue_lock, flags);
+
+	if (!list_empty(&ctx->src_buf_ready_queue.head)) {
+		src_mb = list_entry(ctx->src_buf_ready_queue.head.prev,
+				struct mfc_buf, list);
+	} else if (!list_empty(&core_ctx->src_buf_queue.head)) {
+		src_mb = list_entry(core_ctx->src_buf_queue.head.prev,
+				struct mfc_buf, list);
+	} else if (!list_empty(&ctx->src_buf_nal_queue.head)) {
+		src_mb = list_entry(ctx->src_buf_nal_queue.head.prev,
+				struct mfc_buf, list);
+		in_nalq = 1;
+	}
+
+	if (src_mb) {
+		index = src_mb->vb.vb2_buf.index;
+		src_index = src_mb->src_index;
+		mfc_set_mb_flag(src_mb, MFC_FLAG_LAST_FRAME);
+	}
+
+	spin_unlock_irqrestore(&ctx->buf_queue_lock, flags);
+	mutex_unlock(&ctx->op_mode_mutex);
+
+	state = core_ctx->state;
+
+	if (src_mb) {
+		mfc_ctx_info("[EOS] mark last src buffer idx[%d] src_index[%d] in %s, nalq_exception: %d\n",
+				index, src_index,
+				in_nalq ? "nal_queue" : "core_queue",
+				core->nal_q_handle ?
+				core->nal_q_handle->nal_q_exception : -1);
+	} else {
+		mfc_ctx_info("[EOS] no src buffer, state %d -> FINISHING\n", state);
+		if (state == MFCINST_RUNNING ||
+				state == MFCINST_SPECIAL_PARSING_NAL)
+			mfc_change_state(core_ctx, MFCINST_FINISHING);
+	}
+
+	mfc_release_corelock_ctx(ctx);
+
+	mfc_rm_request_work(dev, MFC_WORK_TRY, ctx);
+
+	return 0;
+}
+
 /* Initialize for default format */
 void mfc_dec_set_default_format(struct mfc_ctx *ctx)
 {
@@ -1722,6 +1819,8 @@ static const struct v4l2_ioctl_ops mfc_dec_ioctl_ops = {
 	.vidioc_s_ctrl			= mfc_dec_s_ctrl,
 	.vidioc_g_selection		= mfc_dec_g_selection,
 	.vidioc_g_ext_ctrls		= mfc_dec_g_ext_ctrls,
+	.vidioc_try_decoder_cmd		= mfc_dec_try_decoder_cmd,
+	.vidioc_decoder_cmd		= mfc_dec_decoder_cmd,
 };
 
 const struct v4l2_ioctl_ops *mfc_get_dec_v4l2_ioctl_ops(void)

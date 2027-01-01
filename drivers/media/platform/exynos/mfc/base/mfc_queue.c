@@ -953,16 +953,19 @@ void __mfc_update_base_addr_dpb(struct mfc_ctx *ctx, struct mfc_buf *buf,
 int __mfc_update_dpb_fd(struct mfc_ctx *ctx, struct vb2_buffer *vb, int index)
 {
 	struct mfc_dec *dec = ctx->dec_priv;
+	int new_fd;
 
 	if (dec->dpb[index].queued) {
 		mfc_ctx_err("[REFINFO] DPB[%d] is already queued\n", index);
 		return -EINVAL;
 	}
 
-	if (dec->dpb[index].fd[0] == vb->planes[0].m.fd)
+	new_fd = vb->planes[0].dbuf ? vb->planes[0].m.fd : MFC_INFO_INIT_FD;
+
+	if (dec->dpb[index].fd[0] == new_fd)
 		mfc_ctx_debug(3, "[REFINFO] same dma_buf has same fd\n");
 
-	dec->dpb[index].new_fd = vb->planes[0].m.fd;
+	dec->dpb[index].new_fd = new_fd;
 	mfc_ctx_debug(3, "[REFINFO] index %d update fd: %d -> %d after release\n",
 			vb->index, dec->dpb[index].fd[0],
 			dec->dpb[index].new_fd);

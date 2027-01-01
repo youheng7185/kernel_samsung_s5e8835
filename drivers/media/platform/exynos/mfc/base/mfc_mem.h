@@ -29,7 +29,7 @@ extern void vb2_dma_sg_set_map_attr(void *mem_priv, unsigned long attr);
 
 /* Offset base used to differentiate between CAPTURE and OUTPUT
 *  while mmaping */
-#define DST_QUEUE_OFF_BASE      (TASK_SIZE / 2)
+#define DST_QUEUE_OFF_BASE      (1U << 30)
 
 static inline dma_addr_t mfc_mem_get_daddr_vb(
 	struct vb2_buffer *vb, unsigned int n)
@@ -79,6 +79,8 @@ static inline void mfc_mem_buf_prepare(struct vb2_buffer *vb, int stream)
 
 	for (i = 0; i < vb->num_planes; i++) {
 		dbuf = vb->planes[i].dbuf;
+		if (!dbuf)
+			continue;
 
 		/* check for partial cache flush support */
 		ret = -ENOTSUPP;
@@ -102,6 +104,8 @@ static inline void mfc_mem_buf_finish(struct vb2_buffer *vb, int stream)
 
 	for (i = 0; i < vb->num_planes; i++) {
 		dbuf = vb->planes[i].dbuf;
+		if (!dbuf)
+			continue;
 
 		/* check to support partial cache flush */
 		ret = -ENOTSUPP;
